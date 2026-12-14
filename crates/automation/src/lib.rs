@@ -12,9 +12,14 @@
 //!   the live UI — every menu, panel, timeline gesture and keystroke.
 //! * **Bridge** mode (`--bridge`, deprecated) forwards to an app started with
 //!   `filmcraft --control <port>` over the JSON-lines control channel.
+//!
+//! With the `a2ui` feature (off by default) the server also serves FilmCraft's command palette and
+//! timeline as A2UI 1.0 surfaces and takes their actions ([`a2ui`]).
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
+#[cfg(feature = "a2ui")]
+pub mod a2ui;
 pub mod bridge;
 pub mod live;
 pub mod long_job;

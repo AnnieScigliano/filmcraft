@@ -9,6 +9,10 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A2UI 1.0 surfaces of the command registry and the timeline, and the `a2ui_action` tool (docs/agents.md § A2UI surfaces).
+a2ui = []
+
 [dependencies]
 # The open window through the ArtCraft Launcher's switch (`control-agents`: the connection file, the switch and the
 # shared live client) and the control channel's challenge handshake (`automation`).

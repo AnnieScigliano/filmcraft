@@ -211,15 +211,23 @@ fn wrap(r: Result<Value, AutomationError>) -> Result<CallToolResult, McpError> {
 }
 
 impl FilmcraftMcp {
+    /// Every tool: the core ones, and `a2ui_action` with the `a2ui` feature.
+    fn routes() -> ToolRouter<Self> {
+        let routes = Self::tool_router();
+        #[cfg(feature = "a2ui")]
+        let routes = routes + Self::a2ui_router();
+        routes
+    }
+
     pub fn headless(session: Session) -> Self {
-        Self { backend: Arc::new(Backend::Headless(Arc::new(Mutex::new(session)))), render_lock: Arc::default(), tool_router: Self::tool_router() }
+        Self { backend: Arc::new(Backend::Headless(Arc::new(Mutex::new(session)))), render_lock: Arc::default(), tool_router: Self::routes() }
     }
     pub fn bridge(addr: &str) -> Result<Self, AutomationError> {
-        Ok(Self { backend: Arc::new(Backend::Bridge(Arc::new(BridgeClient::new(addr)?))), render_lock: Arc::default(), tool_router: Self::tool_router() })
+        Ok(Self { backend: Arc::new(Backend::Bridge(Arc::new(BridgeClient::new(addr)?))), render_lock: Arc::default(), tool_router: Self::routes() })
     }
     /// Plain `mcp`: the open window while agents may use it, otherwise headless ([`crate::live`]).
     pub fn live(config: LiveConfig) -> Self {
-        Self { backend: Arc::new(Backend::Live(Arc::new(Live::new(config)))), render_lock: Arc::default(), tool_router: Self::tool_router() }
+        Self { backend: Arc::new(Backend::Live(Arc::new(Live::new(config)))), render_lock: Arc::default(), tool_router: Self::routes() }
     }
 
     pub async fn serve_stdio(self) -> Result<(), AutomationError> {
@@ -725,7 +733,7 @@ impl ServerHandler for FilmcraftMcp {
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<rmcp::model::ListResourcesResult, McpError> {
         use rmcp::model::Resource;
-        let mut r = rmcp::model::ListResourcesResult::with_all_items(vec![
+        let resources = vec![
             Resource::new(DOCUMENT_URI, "document")
                 .with_title("Project")
                 .with_description("The project tree and the active sequence (same as doc_inspect).")
@@ -734,7 +742,10 @@ impl ServerHandler for FilmcraftMcp {
                 .with_title("Command catalog")
                 .with_description("Every command with id, label, menu path, shortcut, params and enabled state (same as command_list).")
                 .with_mime_type("application/json"),
-        ]);
+        ];
+        #[cfg(feature = "a2ui")]
+        let resources = [resources, a2ui_tool::resources()].concat();
+        let mut r = rmcp::model::ListResourcesResult::with_all_items(resources);
         if let Some((ttl, scope)) = cache_hints(&context, 600_000) {
             r = r.with_ttl_ms(ttl).with_cache_scope(scope);
         }
@@ -746,6 +757,16 @@ impl ServerHandler for FilmcraftMcp {
         request: rmcp::model::ReadResourceRequestParams,
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<rmcp::model::ReadResourceResponse, McpError> {
+        #[cfg(feature = "a2ui")]
+        if let Some(messages) = self.read_a2ui(&request.uri).await {
+            let text = messages.map_err(|e| McpError::internal_error(e.to_string(), None))?;
+            let mut r =
+                rmcp::model::ReadResourceResult::new(vec![rmcp::model::ResourceContents::text(text, request.uri).with_mime_type(crate::a2ui::MIME_TYPE)]);
+            if let Some((ttl, scope)) = cache_hints(&context, 0) {
+                r = r.with_ttl_ms(ttl).with_cache_scope(scope);
+            }
+            return Ok(r.into());
+        }
         let v = match request.uri.as_str() {
             DOCUMENT_URI => self.document().await,
             COMMANDS_URI => self.run("command.list", json!({})).await,
@@ -768,6 +789,9 @@ fn render_scale(max_side: u32, w: u32, h: u32) -> f32 {
     }
     (max_side as f32 / w.max(h).max(1) as f32).min(1.0)
 }
+
+#[cfg(feature = "a2ui")]
+mod a2ui_tool;
 
 #[cfg(test)]
 mod tests;

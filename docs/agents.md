@@ -218,6 +218,49 @@ driven one app can drive the others.
   2026-07-28 clients such as current Claude Code, list and read results carry the `ttlMs` and
   `cacheScope` hints that revision requires.
 
+### A2UI surfaces (experimental, `a2ui` feature)
+
+With the `a2ui` cargo feature of `filmcraft-automation` (off by default), the MCP server also serves
+FilmCraft's own interface contract as [A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/)
+surfaces, so a client that renders A2UI (a 3D room, a headset, a screen reader, a chat host) can show
+and operate FilmCraft with its own widgets. It follows the A2UI MCP binding: surfaces are `a2ui://`
+resources and actions come back through the `a2ui_action` tool. Nothing in the window changes.
+
+```sh
+cargo build -p filmcraft-cli --features filmcraft-automation/a2ui
+filmcraft-cli mcp --demo     # or any mcp form of Setting up an MCP client
+```
+
+- **`a2ui://filmcraft/commands`**: a palette generated from the command registry alone, one tab per
+  menu (Edit, Sequence, Markers, Clip) with the commands that run without parameters. Each button's
+  text is the command's label and shortcut; whether it can run now is an A2UI check, with the
+  engine's reason when `command.list` gives one (`enabled_reason`, #5612).
+- **`a2ui://filmcraft/timeline`**: the active sequence as `sequence.inspect` reports it: one lane
+  per track (video above audio; a track's name locks or unlocks it), clips as buttons weighted by
+  their frame counts (the Basic Catalog has no timeline lane), a playhead ruler and slider, the
+  selection, the transport and edit commands from the registry, and a status line (a polite live
+  region).
+- Both are `application/a2ui+json` lists (`createSurface`, `updateComponents`, `updateDataModel`) on
+  the Basic Catalog. Component ids are identifiers, as A2UI requires: automation-style names map
+  `.` to `_` (`timeline.clip.29` → `timeline_clip_29`).
+- **Actions are commands.** Every control sends the event `runCommand` with `command` (a registered
+  id), `revision` and the command's parameters as its other context keys, e.g. `{"command":
+  "timeline.select", "clips": [29], "revision": 7}`. `a2ui_action` runs it as `command_run` does,
+  with the same validation, undo step and error text, and returns the updated surfaces in
+  `_meta["org.a2ui/ui"].messages`. Long exports are refused there; run them with `command_run`.
+- **Revision.** `revision` is the project revision `project.inspect` reports: every change of the
+  project moves it, undo and redo included; the playhead and the selection don't. An action whose
+  revision is not the current one is refused (`isError`, `result.stale: true`) without running, so
+  a person and an agent cannot edit past each other; the returned surfaces show the latest state. A
+  headless session checks and runs under one lock; with the open window the check and the command
+  are two requests, so an edit in the window between them is not caught.
+- **For renderers only.** `a2ui_action` is marked `visibility: ["app"]` and answers only clients
+  that declare the `org.a2ui/ui` extension in their capabilities (otherwise `-32602`, or `-32021` on
+  MCP 2026-07-28). Agents keep using `command_run`.
+- **Not yet.** No Program monitor surface (use `render_frame`), no playback (the headless engine has
+  no playback command), no push: a client reads the resources again, or uses the surfaces returned
+  by its own actions.
+
 ### Long exports: progress and cancellation
 
 `command_run {"id": "file.exportMedia", "params": {…, "wait": true}}` in headless mode blocks until

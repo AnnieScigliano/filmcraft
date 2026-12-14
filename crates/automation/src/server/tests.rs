@@ -162,7 +162,11 @@ async fn resources_document_and_commands() {
     assert!(init["result"]["instructions"].as_str().unwrap().contains("doc_inspect"), "{init}");
     let r = c.ask(json!({"jsonrpc":"2.0","id":1,"method":"resources/list"})).await;
     let uris: Vec<&str> = r["result"]["resources"].as_array().unwrap().iter().filter_map(|x| x["uri"].as_str()).collect();
-    assert_eq!(uris, [DOCUMENT_URI, COMMANDS_URI], "{r}");
+    #[cfg(not(feature = "a2ui"))]
+    let want = [DOCUMENT_URI, COMMANDS_URI];
+    #[cfg(feature = "a2ui")]
+    let want = [DOCUMENT_URI, COMMANDS_URI, crate::a2ui::COMMANDS_URI, crate::a2ui::TIMELINE_URI];
+    assert_eq!(uris, want, "{r}");
     let r = c.ask(json!({"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":DOCUMENT_URI}})).await;
     assert_eq!(r["result"]["contents"][0]["mimeType"], "application/json", "{r}");
     let v: Value = serde_json::from_str(r["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
@@ -592,3 +596,6 @@ async fn agent_folders_names_the_saved_folders_and_that_they_are_not_enforced() 
     assert_eq!(v["write_folder"], json!(dir.path().join("Agents").to_string_lossy()), "an empty setting is the default agent folder");
     assert_eq!(v["confined"], json!(false));
 }
+
+#[cfg(feature = "a2ui")]
+mod a2ui;
